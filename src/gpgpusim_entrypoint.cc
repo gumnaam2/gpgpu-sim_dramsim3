@@ -86,13 +86,16 @@ void *gpgpu_sim_thread_sequential(void *ctx_ptr) {
   return NULL;
 }
 
+static gpgpu_context *g_term_ctx = NULL;
 static void termination_callback() {
+  if (g_term_ctx) g_term_ctx->the_gpgpusim->g_the_gpu->finalize_dram_stats();
   printf("GPGPU-Sim: *** exit detected ***\n");
   fflush(stdout);
 }
 
 void *gpgpu_sim_thread_concurrent(void *ctx_ptr) {
   gpgpu_context *ctx = (gpgpu_context *)ctx_ptr;
+  g_term_ctx = ctx;
   atexit(termination_callback);
   // concurrent kernel execution simulation thread
   do {

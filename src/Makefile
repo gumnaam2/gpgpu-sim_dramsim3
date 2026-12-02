@@ -62,12 +62,15 @@ OUTPUT_DIR=$(SIM_OBJ_FILES_DIR)
 SRCS = $(shell ls *.cc)
 OBJS = $(SRCS:%.cc=$(OUTPUT_DIR)/%.$(OEXT))
 
-$(OUTPUT_DIR)/libgpgpusim.a:	$(OBJS) gpu_uarch_simlib
-	ar rcs  $(OUTPUT_DIR)/libgpgpusim.a $(OBJS) $(OUTPUT_DIR)/gpgpu-sim/*.o
+$(OUTPUT_DIR)/libgpgpusim.a:	$(OBJS) gpu_uarch_simlib dramsim3_lib
+	ar rcs  $(OUTPUT_DIR)/libgpgpusim.a $(OBJS) $(OUTPUT_DIR)/gpgpu-sim/*.o $(OUTPUT_DIR)/dramsim3/*.o
 
 gpu_uarch_simlib:
 	make   -C ./gpgpu-sim
 	
+dramsim3_lib:
+	make   -C ./dramsim3
+
 $(OUTPUT_DIR)/Makefile.makedepend: depend
 
 depend:

@@ -48,6 +48,7 @@
 #include "mem_fetch.h"
 #include "mem_latency_stat.h"
 #include "shader.h"
+#include "../dramsim3/dramsim3_wrapper.h"
 
 mem_fetch *partition_mf_allocator::alloc(new_addr_type addr,
                                          mem_access_type type, unsigned size,
@@ -83,6 +84,9 @@ memory_partition_unit::memory_partition_unit(unsigned partition_id,
       m_arbitration_metadata(config),
       m_gpu(gpu) {
   m_dram = new dram_t(m_id, m_config, m_stats, this, gpu);
+  char output_dir[20];
+  sprintf(output_dir, "%s%d", m_config->dramsim3_output_dir, m_id);
+  m_dramsim3 = new DRAMsim3_wrapper(m_config->dramsim3_config_file, output_dir, m_id, this); //for each L2 cache, there is one downstream DRAM
 
   m_sub_partition = new memory_sub_partition
       *[m_config->m_n_sub_partition_per_memory_channel];
@@ -93,6 +97,10 @@ memory_partition_unit::memory_partition_unit(unsigned partition_id,
     m_sub_partition[p] =
         new memory_sub_partition(sub_partition_id, m_config, stats, gpu);
   }
+}
+
+void memory_partition_unit::finalize_dram_stats() {
+    if (m_config->use_dramsim3) m_dramsim3->finalize();
 }
 
 void memory_partition_unit::handle_memcpy_to_gpu(
@@ -206,7 +214,11 @@ void memory_partition_unit::cache_cycle(unsigned cycle) {
 }
 
 void memory_partition_unit::visualizer_print(gzFile visualizer_file) const {
-  m_dram->visualizer_print(visualizer_file);
+  if (m_config->use_dramsim3){
+    m_dramsim3->visualizer_print(visualizer_file);
+  } else {
+    m_dram->visualizer_print(visualizer_file);
+  }
   for (unsigned p = 0; p < m_config->m_n_sub_partition_per_memory_channel;
        p++) {
     m_sub_partition[p]->visualizer_print(visualizer_file);
@@ -283,8 +295,11 @@ void memory_partition_unit::simple_dram_model_cycle() {
     if (!m_sub_partition[spid]->L2_dram_queue_empty() &&
         can_issue_to_dram(spid)) {
       mem_fetch *mf = m_sub_partition[spid]->L2_dram_queue_top();
-      if (m_dram->full(mf->is_write())) break;
-
+      if (m_config->use_dramsim3){
+        if (m_dramsim3->full(mf->get_partition_addr(), mf->is_write())) break;
+      } else {
+        if (m_dram->full(mf->is_write())) break;
+      }
       m_sub_partition[spid]->L2_dram_queue_pop();
       MEMPART_DPRINTF(
           "Issue mem_fetch request %p from sub partition %d to dram\n", mf,
@@ -306,8 +321,18 @@ void memory_partition_unit::simple_dram_model_cycle() {
 void memory_partition_unit::dram_cycle() {
   // pop completed memory request from dram and push it to dram-to-L2 queue
   // of the original sub partition
-  mem_fetch *mf_return = m_dram->return_queue_top();
+  // use dramsim3 wrapper if config says so
+  // std::cout << "Cycling\n" << dram_cycle_number;
+  dram_cycle_number++;
+  mem_fetch *mf_return;
+  if (m_config->use_dramsim3){
+    mf_return = m_dramsim3->return_queue_top();
+  } else {
+    mf_return = m_dram->return_queue_top();
+  }
+
   if (mf_return) {
+    // std::cout << "mf_return \n";
     unsigned dest_global_spid = mf_return->get_sub_partition_id();
     int dest_spid = global_sub_partition_id_to_local_id(dest_global_spid);
     assert(m_sub_partition[dest_spid]->get_id() == dest_global_spid);
@@ -324,14 +349,29 @@ void memory_partition_unit::dram_cycle() {
             "mem_fetch request %p return from dram to sub partition %d\n",
             mf_return, dest_spid);
       }
-      m_dram->return_queue_pop();
+      if (m_config->use_dramsim3){
+        m_dramsim3->return_queue_pop();
+      } else {
+        m_dram->return_queue_pop();
+      }
     }
   } else {
-    m_dram->return_queue_pop();
+    // std::cout << "mf_no return\n";
+    if (m_config->use_dramsim3){
+      // std::cout << "POPPING";
+      m_dramsim3->return_queue_pop();
+    } else {
+      m_dram->return_queue_pop();
+    }
   }
 
-  m_dram->cycle();
-  m_dram->dram_log(SAMPLELOG);
+  if (m_config->use_dramsim3){
+    m_dramsim3->cycle();
+    m_dramsim3->dram_log(SAMPLELOG);
+  } else {
+    m_dram->cycle();
+    m_dram->dram_log(SAMPLELOG);
+  }
 
   // mem_fetch *mf = m_sub_partition[spid]->L2_dram_queue_top();
   // if( !m_dram->full(mf->is_write()) ) {
@@ -345,7 +385,11 @@ void memory_partition_unit::dram_cycle() {
     if (!m_sub_partition[spid]->L2_dram_queue_empty() &&
         can_issue_to_dram(spid)) {
       mem_fetch *mf = m_sub_partition[spid]->L2_dram_queue_top();
-      if (m_dram->full(mf->is_write())) break;
+      if (m_config->use_dramsim3) {
+        if (m_dramsim3->full(mf->get_partition_addr(), mf->is_write())) break;
+      } else {
+        if (m_dram->full(mf->is_write())) break;
+      }
 
       m_sub_partition[spid]->L2_dram_queue_pop();
       MEMPART_DPRINTF(
@@ -367,11 +411,19 @@ void memory_partition_unit::dram_cycle() {
   // DRAM latency queue
   if (!m_dram_latency_queue.empty() &&
       ((m_gpu->gpu_sim_cycle + m_gpu->gpu_tot_sim_cycle) >=
-       m_dram_latency_queue.front().ready_cycle) &&
-      !m_dram->full(m_dram_latency_queue.front().req->is_write())) {
-    mem_fetch *mf = m_dram_latency_queue.front().req;
-    m_dram_latency_queue.pop_front();
-    m_dram->push(mf);
+       m_dram_latency_queue.front().ready_cycle)){
+    bool dram_is_full = (m_config->use_dramsim3)?(m_dramsim3->full( m_dram_latency_queue.front().req->get_partition_addr(), m_dram_latency_queue.front().req->is_write())):
+                    (m_dram->full(m_dram_latency_queue.front().req->is_write()));
+    if (!dram_is_full){
+      mem_fetch *mf = m_dram_latency_queue.front().req;
+      m_dram_latency_queue.pop_front();
+      
+      if (m_config->use_dramsim3){
+        m_dramsim3->push(mf);
+      } else {
+        m_dram->push(mf);
+      }
+    }
   }
 }
 
@@ -393,8 +445,13 @@ void memory_partition_unit::set_dram_power_stats(
     unsigned &n_cmd, unsigned &n_activity, unsigned &n_nop, unsigned &n_act,
     unsigned &n_pre, unsigned &n_rd, unsigned &n_wr, unsigned &n_wr_WB,
     unsigned &n_req) const {
-  m_dram->set_dram_power_stats(n_cmd, n_activity, n_nop, n_act, n_pre, n_rd,
+  if (m_config->use_dramsim3){
+    m_dramsim3->set_dram_power_stats(n_cmd, n_activity, n_nop, n_act, n_pre, n_rd,
                                n_wr, n_wr_WB, n_req);
+  } else {
+    m_dram->set_dram_power_stats(n_cmd, n_activity, n_nop, n_act, n_pre, n_rd,
+                               n_wr, n_wr_WB, n_req);
+  }
 }
 
 void memory_partition_unit::print(FILE *fp) const {
@@ -415,7 +472,11 @@ void memory_partition_unit::print(FILE *fp) const {
     else
       fprintf(fp, " <NULL mem_fetch?>\n");
   }
-  m_dram->print(fp);
+  if (m_config->use_dramsim3){
+    m_dramsim3->print(fp);
+  } else {
+    m_dram->print(fp);
+  }
 }
 
 memory_sub_partition::memory_sub_partition(unsigned sub_partition_id,

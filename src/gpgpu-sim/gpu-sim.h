@@ -323,6 +323,10 @@ class memory_config {
    */
   bool is_SST_mode() const { return SST_mode; }
 
+  bool use_dramsim3;
+  char* dramsim3_config_file;
+  char* dramsim3_output_dir;
+
   bool m_valid;
   mutable l2_cache_config m_L2_config;
   bool m_L2_texure_only;
@@ -588,6 +592,7 @@ class gpgpu_sim : public gpgpu_t {
   void init();
   void cycle();
   bool active();
+  void finalize_dram_stats();
   bool cycle_insn_cta_max_hit() {
     return (m_config.gpu_max_cycle_opt && (gpu_tot_sim_cycle + gpu_sim_cycle) >=
                                               m_config.gpu_max_cycle_opt) ||

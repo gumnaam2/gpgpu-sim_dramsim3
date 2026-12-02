@@ -263,6 +263,20 @@ void memory_config::reg_options(class OptionParser *opp) {
                          &m_n_sub_partition_per_memory_channel,
                          "number of memory subpartition in each memory module",
                          "1");
+  option_parser_register(opp, "-gpgpu_use_dramsim3", OPT_BOOL,
+                          &use_dramsim3,
+                          "whether to use DRAMsim3 as the underlying memory model",
+                          "1");
+  option_parser_register(opp, "-gpgpu_dramsim3_config_file", OPT_CSTR,
+                          &dramsim3_config_file,
+                          "path to DRAMsim3 config file",
+                          "config.ini"
+                        );
+  option_parser_register(opp, "-gpgpu_dramsim3_output_dir", OPT_CSTR,
+                          &dramsim3_output_dir,
+                          "path to DRAMsim3 output dir",
+                          "./dramsim3_output/"
+                        );
   option_parser_register(opp, "-gpgpu_n_mem_per_ctrlr", OPT_UINT32,
                          &gpu_n_mem_per_ctrlr,
                          "number of memory chips per memory controller", "1");
@@ -2289,6 +2303,12 @@ void gpgpu_sim::dump_pipeline(int mask, int s, int m) const {
     }
   }
   fflush(stdout);
+}
+
+void gpgpu_sim::finalize_dram_stats() {
+    for (unsigned i = 0; i < m_memory_config->m_n_mem; i++){
+        m_memory_partition_unit[i]->finalize_dram_stats();
+    }
 }
 
 const shader_core_config *gpgpu_sim::getShaderCoreConfig() {

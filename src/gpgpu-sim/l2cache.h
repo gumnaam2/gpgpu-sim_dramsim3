@@ -37,6 +37,7 @@
 
 #include <list>
 #include <queue>
+// #include "../dramsim3/dramsim3_wrapper.h"
 
 class mem_fetch;
 
@@ -74,7 +75,9 @@ class partition_mf_allocator : public mem_fetch_allocator {
 class memory_partition_unit {
  public:
   memory_partition_unit(unsigned partition_id, const memory_config *config,
-                        class memory_stats_t *stats, class gpgpu_sim *gpu);
+                        class memory_stats_t *stats, class gpgpu_sim *gpu
+                        // class DRAMsim3_wrapper* dramsim3_wrapper
+                      );
   ~memory_partition_unit();
 
   bool busy() const;
@@ -104,6 +107,8 @@ class memory_partition_unit {
 
   int global_sub_partition_id_to_local_id(int global_sub_partition_id) const;
 
+  void finalize_dram_stats();
+
   unsigned get_mpid() const { return m_id; }
 
   class gpgpu_sim *get_mgpu() const {
@@ -112,10 +117,12 @@ class memory_partition_unit {
 
  private:
   unsigned m_id;
+  unsigned long long int dram_cycle_number = 0;
   const memory_config *m_config;
   class memory_stats_t *m_stats;
   class memory_sub_partition **m_sub_partition;
   class dram_t *m_dram;
+  class DRAMsim3_wrapper *m_dramsim3;
 
   class arbitration_metadata {
    public:

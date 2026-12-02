@@ -125,7 +125,16 @@
 
 #define __CUDA_RUNTIME_API_H__
 // clang-format off
+// Silences CUDA's "internal header" #warning; we include it on purpose.
+#if !defined(__CUDA_INCLUDE_COMPILER_INTERNAL_HEADERS__)
+#define __CUDA_INCLUDE_COMPILER_INTERNAL_HEADERS__
+#define GPGPUSIM_UNDEF_CUDA_INTERNAL_HEADERS
+#endif
 #include "host_defines.h"
+#ifdef GPGPUSIM_UNDEF_CUDA_INTERNAL_HEADERS
+#undef __CUDA_INCLUDE_COMPILER_INTERNAL_HEADERS__
+#undef GPGPUSIM_UNDEF_CUDA_INTERNAL_HEADERS
+#endif
 #include "builtin_types.h"
 #include "driver_types.h"
 #include "cuda_api.h"
@@ -3269,11 +3278,10 @@ void cuda_runtime_api::extract_ptx_files_using_cuobjdump_internal(
   }
 
   // only want file names
-  snprintf(command, 1000,
-           "$CUDA_INSTALL_PATH/bin/cuobjdump -lptx %s  | cut -d \":\" -f 2 | "
-           "awk '{$1=$1}1' > %s",
-           app_binary.c_str(), ptx_list_file_name);
-  if (system(command) != 0) {
+  std::string list_command =
+      "$CUDA_INSTALL_PATH/bin/cuobjdump -lptx " + app_binary +
+      "  | cut -d \":\" -f 2 | awk '{$1=$1}1' > " + ptx_list_file_name;
+  if (system(list_command.c_str()) != 0) {
     printf("WARNING: Failed to execute cuobjdump to get list of ptx files \n");
     exit(0);
   }
@@ -3796,9 +3804,28 @@ void gpgpu_context::cuobjdumpParseBinary(unsigned int handle) {
 
 #if (CUDART_VERSION >= 6000)
   // loops through all ptx files from smallest sm version to largest
+  // skipping versions above -gpgpu_ptx_force_max_capability (0 = no limit)
+  unsigned forced_max_capability = context->get_device()
+                                       ->get_gpgpu()
+                                       ->get_config()
+                                       .get_forced_max_capability();
   std::map<unsigned, std::set<std::string> >::iterator itr_m;
+  if (!api->version_filename.empty() && forced_max_capability != 0 &&
+      api->version_filename.begin()->first > forced_max_capability) {
+    printf(
+        "GPGPU-Sim PTX: ERROR ** no embedded PTX version is <= "
+        "-gpgpu_ptx_force_max_capability %u; versions present:",
+        forced_max_capability);
+    for (itr_m = api->version_filename.begin();
+         itr_m != api->version_filename.end(); itr_m++)
+      printf(" %u", itr_m->first);
+    printf("\n");
+    exit(1);
+  }
   for (itr_m = api->version_filename.begin();
        itr_m != api->version_filename.end(); itr_m++) {
+    if (forced_max_capability != 0 && itr_m->first > forced_max_capability)
+      break;
     std::set<std::string>::iterator itr_s;
     for (itr_s = itr_m->second.begin(); itr_s != itr_m->second.end(); itr_s++) {
       std::string ptx_filename = *itr_s;
@@ -3814,6 +3841,8 @@ void gpgpu_context::cuobjdumpParseBinary(unsigned int handle) {
                       context->get_device()->get_gpgpu());
   for (itr_m = api->version_filename.begin();
        itr_m != api->version_filename.end(); itr_m++) {
+    if (forced_max_capability != 0 && itr_m->first > forced_max_capability)
+      break;
     std::set<std::string>::iterator itr_s;
     for (itr_s = itr_m->second.begin(); itr_s != itr_m->second.end(); itr_s++) {
       std::string ptx_filename = *itr_s;
@@ -3929,9 +3958,9 @@ cudaError_t CUDARTAPI __cudaPopCallConfiguration(dim3 *gridDim, dim3 *blockDim,
 void CUDARTAPI __cudaRegisterFunctionSST(unsigned fatCubinHandle,
                                          uint64_t hostFun,
                                          char deviceFun[512]) {
-  cudaRegisterFunctionInternal((void **)fatCubinHandle, (const char *)hostFun,
-                               (char *)deviceFun, NULL, NULL, NULL, NULL, NULL,
-                               NULL);
+  cudaRegisterFunctionInternal((void **)(uintptr_t)fatCubinHandle,
+                               (const char *)hostFun, (char *)deviceFun, NULL,
+                               0, NULL, NULL, NULL, NULL);
 }
 
 void CUDARTAPI __cudaRegisterFunction(void **fatCubinHandle,
@@ -4107,7 +4136,7 @@ cudaError_t CUDARTAPI cudaSetDeviceFlagsSST(int flags) {
   // SST's simple stream example relies on this
   // currently just set it to no-op
   printf(
-      "GPGPU-Sim PTX: Execution warning: ignoring call to \"%s ( flag=%p)\"\n",
+      "GPGPU-Sim PTX: Execution warning: ignoring call to \"%s ( flag=%d)\"\n",
       __my_func__, flags);
   return cudaSuccess;
 }

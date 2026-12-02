@@ -130,6 +130,7 @@ dram_t::dram_t(unsigned int partition_id, const memory_config *config,
   n_nop = 0;
   n_act = 0;
   n_pre = 0;
+  n_ref = 0;
   n_rd = 0;
   n_wr = 0;
   n_wr_WB = 0;
@@ -684,13 +685,9 @@ bool dram_t::issue_row_command(int j) {
 }
 
 // if mrq is being serviced by dram, gets popped after CL latency fulfilled
-class mem_fetch *dram_t::return_queue_pop() {
-  return returnq->pop();
-}
+class mem_fetch *dram_t::return_queue_pop() { return returnq->pop(); }
 
-class mem_fetch *dram_t::return_queue_top() {
-  return returnq->top();
-}
+class mem_fetch *dram_t::return_queue_top() { return returnq->top(); }
 
 void dram_t::print(FILE *simFile) const {
   unsigned i;

@@ -245,8 +245,6 @@ class memory_partition_unit {
                         std::vector<LatencyQueue<mem_fetch *>> &reply_0_to_1,
                         std::vector<LatencyQueue<mem_fetch *>> &reply_1_to_0);
   ~memory_partition_unit();
-:vector<LatencyQueue<mem_fetch *>> &reply_0_to_1,
-                        std::v
   bool busy() const;
 
   void cache_cycle(unsigned cycle);

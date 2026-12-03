@@ -2612,6 +2612,7 @@ void gpgpu_sim::finalize_dram_stats() {
     for (unsigned i = 0; i < m_memory_config->m_n_mem; i++){
         m_memory_partition_unit[i]->finalize_dram_stats();
     }
+}
 
 bool gpgpu_sim::handle_mf_reply(unsigned subpartition_id, mem_fetch *mf,
                                 unsigned &parallel_reply_count) {

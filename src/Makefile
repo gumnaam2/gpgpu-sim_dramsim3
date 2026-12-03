@@ -37,7 +37,7 @@ include ../version_detection.mk
 CXXFLAGS = -Wall -DDEBUG
 CXXFLAGS += -DCUDART_VERSION=$(CUDART_VERSION)
 
-CXXFLAGS += -std=c++17
+CXXFLAGS += -std=c++17 -lzstd
 
 ifeq ($(TRACE),1)
 	CXXFLAGS += -DTRACING_ON=1

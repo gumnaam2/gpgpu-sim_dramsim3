@@ -49,7 +49,7 @@ class DRAMsim3_wrapper {
                                   unsigned &rd, unsigned &wr, unsigned &wr_WB,
                                   unsigned &req);
 		void print(FILE *simFile);
-		
+		void finalize();
 		unsigned id;
 		class memory_partition_unit* m_memory_partition_unit;
 
@@ -60,6 +60,7 @@ class DRAMsim3_wrapper {
 		std::queue<mem_fetch*> return_queue;
 		std::map<uint64_t, std::list<mem_fetch*>> pending_reads;
 		std::map<uint64_t, std::list<mem_fetch*>> pending_writes;
+		bool m_finalized = false;
 };
 
 #endif

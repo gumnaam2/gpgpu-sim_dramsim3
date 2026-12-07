@@ -125,7 +125,16 @@
 
 #define __CUDA_RUNTIME_API_H__
 // clang-format off
+// Silences CUDA's "internal header" #warning; we include it on purpose.
+#if !defined(__CUDA_INCLUDE_COMPILER_INTERNAL_HEADERS__)
+#define __CUDA_INCLUDE_COMPILER_INTERNAL_HEADERS__
+#define GPGPUSIM_UNDEF_CUDA_INTERNAL_HEADERS
+#endif
 #include "host_defines.h"
+#ifdef GPGPUSIM_UNDEF_CUDA_INTERNAL_HEADERS
+#undef __CUDA_INCLUDE_COMPILER_INTERNAL_HEADERS__
+#undef GPGPUSIM_UNDEF_CUDA_INTERNAL_HEADERS
+#endif
 #include "builtin_types.h"
 #include "driver_types.h"
 #include "cuda_api.h"
@@ -1809,6 +1818,9 @@ cudaDeviceGetAttributeInternal(int *value, enum cudaDeviceAttr attr, int device,
       case 19:
         *value = 0;
         break;
+      case 20:       // cudaDevAttrComputeMode for controlling cudaSetDevice for
+                     // threads
+        *value = 0;  // Dummy value, should not affect simulation
       case 21:
       case 22:
       case 23:
@@ -2120,8 +2132,10 @@ __host__ cudaError_t CUDARTAPI cudaStreamSynchronizeInternal(
     announce_call(__my_func__);
   }
 #if (CUDART_VERSION >= 3000)
-  if (stream == NULL) ctx->synchronize();
-  return g_last_cudaError = cudaSuccess;
+  if (stream == NULL) {
+    ctx->synchronize();
+    return g_last_cudaError = cudaSuccess;
+  }
   stream->synchronize();
 #else
   printf(
@@ -2425,6 +2439,17 @@ void SST_gpgpusim_numcores_equal_check(unsigned sst_numcores) {
   CUctx_st *context = GPGPUSim_Context(GPGPU_Context());
   static_cast<sst_gpgpu_sim *>(context->get_device()->get_gpgpu())
       ->SST_gpgpusim_numcores_equal_check(sst_numcores);
+}
+
+/**
+ * @brief For SST to check if kernel launch is blocking
+ *        Future: we will need a better interface to the
+ *        GPGPU-Sim config for integration with outside
+ *        simulators.
+ *
+ */
+bool SST_gpgpusim_launch_blocking() {
+  return GPGPU_Context()->the_gpgpusim->g_stream_manager->is_blocking();
 }
 
 uint64_t cudaMallocSST(void **devPtr, size_t size) {
@@ -2732,6 +2757,11 @@ cudaGetDeviceProperties(struct cudaDeviceProp *prop, int device) {
   return cudaGetDevicePropertiesInternal(prop, device);
 }
 
+__host__ cudaError_t CUDARTAPI
+cudaGetDeviceProperties_v2(struct cudaDeviceProp *prop, int device) {
+  return cudaGetDevicePropertiesInternal(prop, device);
+}
+
 #if (CUDART_VERSION > 5000)
 __host__ cudaError_t CUDARTAPI cudaDeviceGetAttribute(int *value,
                                                       enum cudaDeviceAttr attr,
@@ -2977,6 +3007,41 @@ __host__ cudaError_t CUDARTAPI cudaStreamSynchronize(cudaStream_t stream) {
   return cudaStreamSynchronizeInternal(stream);
 }
 
+__host__ cudaError_t CUDARTAPI cudaStreamSynchronizeSST(cudaStream_t stream) {
+  // For SST, perform a one-time check
+  gpgpu_context *ctx = GPGPU_Context();
+  if (g_debug_execution >= 3) {
+    announce_call(__my_func__);
+  }
+
+  // default stream: all is done
+  // other streams: no more ops
+  g_last_cudaError = cudaSuccess;
+  if (stream == NULL) {
+    // For default stream, sync is equivalent to cudaThreadSync
+    bool thread_synced = ctx->synchronize_check();
+    if (thread_synced) {
+      // We are already done, so no need to poll for sync done
+      return cudaSuccess;
+    } else {
+      // Otherwise we mark we should wait for default strem to sync
+      ctx->the_gpgpusim->g_stream_manager->get_stream_zero()
+          ->set_request_synchronize();
+      return cudaErrorNotReady;
+    }
+  } else {
+    // For other stream, check if it is already sync'ed
+    bool stream_synced = stream->synchronize_check();
+    if (stream_synced) {
+      return cudaSuccess;
+    } else {
+      stream->set_request_synchronize();
+      return cudaErrorNotReady;
+    }
+  }
+  return g_last_cudaError = cudaSuccess;
+}
+
 __host__ cudaError_t CUDARTAPI cudaStreamQuery(cudaStream_t stream) {
   if (g_debug_execution >= 3) {
     announce_call(__my_func__);
@@ -3053,6 +3118,28 @@ __host__ cudaError_t CUDARTAPI cudaEventSynchronize(cudaEvent_t event) {
   return g_last_cudaError = cudaSuccess;
 }
 
+__host__ cudaError_t CUDARTAPI cudaEventSynchronizeSST(cudaEvent_t event) {
+  // For SST, perform a one-time check
+  // and let stream manager send the callback once the event is done
+  if (g_debug_execution >= 3) {
+    announce_call(__my_func__);
+  }
+  printf("GPGPU-Sim API: cudaEventSynchronize ** waiting for event\n");
+  fflush(stdout);
+  CUevent_st *e = (CUevent_st *)event;
+  bool event_sync_done = e->done();
+  if (event_sync_done) {
+    printf("GPGPU-Sim API: cudaEventSynchronize ** event detected\n");
+    fflush(stdout);
+    return cudaSuccess;
+  } else {
+    printf("GPGPU-Sim API: cudaEventSynchronize ** still waiting for event\n");
+    // Mark this event as waiting for synchronization
+    e->set_request_synchronize();
+    return cudaErrorNotReady;
+  }
+}
+
 __host__ cudaError_t CUDARTAPI cudaEventDestroy(cudaEvent_t event) {
   if (g_debug_execution >= 3) {
     announce_call(__my_func__);
@@ -3112,6 +3199,7 @@ __host__ cudaError_t CUDARTAPI cudaThreadSynchronizeSST(void) {
     ctx->requested_synchronize = false;
     return cudaSuccess;
   } else {
+    ctx->requested_synchronize = true;
     return cudaErrorNotReady;
   }
 }
@@ -3171,7 +3259,7 @@ __host__ cudaError_t CUDARTAPI cudaGetExportTable(
  *                                                                              *
  *******************************************************************************/
 
-//#include "../../cuobjdump_to_ptxplus/cuobjdump_parser.h"
+// #include "../../cuobjdump_to_ptxplus/cuobjdump_parser.h"
 
 // extracts all ptx files from binary and dumps into
 // prog_name.unique_no.sm_<>.ptx files
@@ -3190,11 +3278,10 @@ void cuda_runtime_api::extract_ptx_files_using_cuobjdump_internal(
   }
 
   // only want file names
-  snprintf(command, 1000,
-           "$CUDA_INSTALL_PATH/bin/cuobjdump -lptx %s  | cut -d \":\" -f 2 | "
-           "awk '{$1=$1}1' > %s",
-           app_binary.c_str(), ptx_list_file_name);
-  if (system(command) != 0) {
+  std::string list_command =
+      "$CUDA_INSTALL_PATH/bin/cuobjdump -lptx " + app_binary +
+      "  | cut -d \":\" -f 2 | awk '{$1=$1}1' > " + ptx_list_file_name;
+  if (system(list_command.c_str()) != 0) {
     printf("WARNING: Failed to execute cuobjdump to get list of ptx files \n");
     exit(0);
   }
@@ -3717,9 +3804,28 @@ void gpgpu_context::cuobjdumpParseBinary(unsigned int handle) {
 
 #if (CUDART_VERSION >= 6000)
   // loops through all ptx files from smallest sm version to largest
+  // skipping versions above -gpgpu_ptx_force_max_capability (0 = no limit)
+  unsigned forced_max_capability = context->get_device()
+                                       ->get_gpgpu()
+                                       ->get_config()
+                                       .get_forced_max_capability();
   std::map<unsigned, std::set<std::string> >::iterator itr_m;
+  if (!api->version_filename.empty() && forced_max_capability != 0 &&
+      api->version_filename.begin()->first > forced_max_capability) {
+    printf(
+        "GPGPU-Sim PTX: ERROR ** no embedded PTX version is <= "
+        "-gpgpu_ptx_force_max_capability %u; versions present:",
+        forced_max_capability);
+    for (itr_m = api->version_filename.begin();
+         itr_m != api->version_filename.end(); itr_m++)
+      printf(" %u", itr_m->first);
+    printf("\n");
+    exit(1);
+  }
   for (itr_m = api->version_filename.begin();
        itr_m != api->version_filename.end(); itr_m++) {
+    if (forced_max_capability != 0 && itr_m->first > forced_max_capability)
+      break;
     std::set<std::string>::iterator itr_s;
     for (itr_s = itr_m->second.begin(); itr_s != itr_m->second.end(); itr_s++) {
       std::string ptx_filename = *itr_s;
@@ -3735,6 +3841,8 @@ void gpgpu_context::cuobjdumpParseBinary(unsigned int handle) {
                       context->get_device()->get_gpgpu());
   for (itr_m = api->version_filename.begin();
        itr_m != api->version_filename.end(); itr_m++) {
+    if (forced_max_capability != 0 && itr_m->first > forced_max_capability)
+      break;
     std::set<std::string>::iterator itr_s;
     for (itr_s = itr_m->second.begin(); itr_s != itr_m->second.end(); itr_s++) {
       std::string ptx_filename = *itr_s;
@@ -3850,9 +3958,9 @@ cudaError_t CUDARTAPI __cudaPopCallConfiguration(dim3 *gridDim, dim3 *blockDim,
 void CUDARTAPI __cudaRegisterFunctionSST(unsigned fatCubinHandle,
                                          uint64_t hostFun,
                                          char deviceFun[512]) {
-  cudaRegisterFunctionInternal((void **)fatCubinHandle, (const char *)hostFun,
-                               (char *)deviceFun, NULL, NULL, NULL, NULL, NULL,
-                               NULL);
+  cudaRegisterFunctionInternal((void **)(uintptr_t)fatCubinHandle,
+                               (const char *)hostFun, (char *)deviceFun, NULL,
+                               0, NULL, NULL, NULL, NULL);
 }
 
 void CUDARTAPI __cudaRegisterFunction(void **fatCubinHandle,
@@ -4021,6 +4129,18 @@ cudaError_t CUDARTAPI cudaSetDeviceFlags(int flags) {
   }
 }
 
+cudaError_t CUDARTAPI cudaSetDeviceFlagsSST(int flags) {
+  if (g_debug_execution >= 3) {
+    announce_call(__my_func__);
+  }
+  // SST's simple stream example relies on this
+  // currently just set it to no-op
+  printf(
+      "GPGPU-Sim PTX: Execution warning: ignoring call to \"%s ( flag=%d)\"\n",
+      __my_func__, flags);
+  return cudaSuccess;
+}
+
 cudaError_t CUDARTAPI cudaFuncGetAttributes(struct cudaFuncAttributes *attr,
                                             const char *hostFun) {
   return cudaFuncGetAttributesInternal(attr, hostFun);
@@ -4068,9 +4188,9 @@ __host__ cudaError_t CUDARTAPI cudaDeviceSetLimit(enum cudaLimit limit,
   return g_last_cudaError = cudaSuccess;
 }
 
-//#if CUDART_VERSION >= 9000
+// #if CUDART_VERSION >= 9000
 //__host__  cudaError_t cudaFuncSetAttribute ( const void* func, enum
-// cudaFuncAttribute attr, int value ) {
+//  cudaFuncAttribute attr, int value ) {
 
 // ignore this Attribute for now, and the default is that carveout =
 // cudaSharedmemCarveoutDefault;   //  (-1)

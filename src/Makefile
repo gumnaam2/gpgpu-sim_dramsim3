@@ -37,9 +37,7 @@ include ../version_detection.mk
 CXXFLAGS = -Wall -DDEBUG
 CXXFLAGS += -DCUDART_VERSION=$(CUDART_VERSION)
 
-ifeq ($(GNUC_CPP0X), 1)
-    CXXFLAGS += -std=c++0x
-endif
+CXXFLAGS += -std=c++17 -lzstd
 
 ifeq ($(TRACE),1)
 	CXXFLAGS += -DTRACING_ON=1
@@ -67,10 +65,10 @@ $(OUTPUT_DIR)/libgpgpusim.a:	$(OBJS) gpu_uarch_simlib dramsim3_lib
 
 gpu_uarch_simlib:
 	make   -C ./gpgpu-sim
-
+	
 dramsim3_lib:
 	make   -C ./dramsim3
-	
+
 $(OUTPUT_DIR)/Makefile.makedepend: depend
 
 depend:
@@ -86,3 +84,4 @@ $(OUTPUT_DIR)/%.$(OEXT): %.cc
 option_parser.$(OEXT): option_parser.h
 
 include $(OUTPUT_DIR)/Makefile.makedepend
+

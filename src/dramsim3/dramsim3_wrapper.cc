@@ -6,13 +6,27 @@ using namespace std;
 #include "dramsim3_wrapper.h"
 #include "../gpgpu-sim/gpu-cache.h"
 #include "../gpgpu-sim/l2cache.h"
+#include <wordexp.h>
+
+static std::string expand_env(const std::string &in) {
+    wordexp_t p;
+    // quotes keep spaces in the path as one word; NOCMD blocks $(...) and backticks
+    std::string quoted = "\"" + in + "\"";
+    if (wordexp(quoted.c_str(), &p, WRDE_NOCMD) != 0) return in;
+    std::string out = (p.we_wordc == 1) ? std::string(p.we_wordv[0]) : in;
+    wordfree(&p);
+    return out;
+}
+
 
 DRAMsim3_wrapper::DRAMsim3_wrapper(
         const std::string& config_file, const std::string& output_dir, unsigned int partition_id,
         memory_partition_unit *mp
     )
 {
-    memory_system = dramsim3::GetMemorySystem(config_file, output_dir,
+    std::string cfg = expand_env(config_file);
+    fprintf(stderr, "DRAMsim3 partition %u: cfg '%s' -> '%s'\n", partition_id, config_file.c_str(), cfg.c_str());
+    memory_system = dramsim3::GetMemorySystem(cfg, output_dir,
                     std::bind(&DRAMsim3_wrapper::ReadCallBack, this, std::placeholders::_1),
                     std::bind(&DRAMsim3_wrapper::WriteCallBack, this, std::placeholders::_1)
                 );
@@ -40,10 +54,6 @@ void DRAMsim3_wrapper::push(class mem_fetch *data){
     
     memory_system->AddTransaction(raw_address, req_is_write);
     // std::cout << "Transaction added " << raw_address << " " << req_is_write << "\n";
-}
-
-void DRAMsim3_wrapper::print(FILE *simFile){
-    memory_system->PrintStats();
 }
 
 mem_fetch* DRAMsim3_wrapper::return_queue_top() const{
@@ -109,3 +119,15 @@ void DRAMsim3_wrapper::set_dram_power_stats(unsigned &cmd, unsigned &activity,
                             unsigned &req){}
 void DRAMsim3_wrapper::dram_log(int task){}
 void DRAMsim3_wrapper::visualizer_print(gzFile visualizer_file) const{}
+
+
+void DRAMsim3_wrapper::print(FILE *simFile){
+    // memory_system->PrintStats();
+    // AccelSim calls this at the end of every kernel. We don't want to do that.
+}
+
+void DRAMsim3_wrapper::finalize() {
+    if (m_finalized) return;
+    m_finalized = true;
+    memory_system->PrintStats();
+}

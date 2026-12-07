@@ -2306,11 +2306,17 @@ void gpgpu_sim::cycle() {
 
   if (clock_mask & DRAM) {
     for (unsigned i = 0; i < m_memory_config->m_n_mem; i++) {
-      if (m_memory_config->simple_dram_model)
+      if (m_memory_config->simple_dram_model && !(m_memory_config->use_dramsim3)){
+        printf("Using simple DRAM memory model\n");
         m_memory_partition_unit[i]->simple_dram_model_cycle();
-      else
-        m_memory_partition_unit[i]
-            ->dram_cycle();  // Issue the dram command (scheduler + delay model)
+      }else{
+        if (m_memory_config->use_dramsim3){
+          printf("Using DRAMsim3 as memory model\n");
+        } else {
+          printf("Using GPGPUsim base memory model\n");
+        }
+        m_memory_partition_unit[i]->dram_cycle();  // Issue the dram command (scheduler + delay model)
+      }
       // Update performance counters for DRAM
       if (m_config.g_power_simulation_enabled) {
         m_memory_partition_unit[i]->set_dram_power_stats(

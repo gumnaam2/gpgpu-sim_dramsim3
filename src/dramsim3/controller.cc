@@ -26,13 +26,18 @@ Controller::Controller(int channel, const Config &config, const Timing &timing)
                           ? RowBufPolicy::CLOSE_PAGE
                           : RowBufPolicy::OPEN_PAGE),
       last_trans_clk_(0),
-      write_draining_(0) {
+      write_draining_(0),
+      trap_(config, channel, 73) {
     if (is_unified_queue_) {
         unified_queue_.reserve(config_.trans_queue_size);
     } else {
         read_queue_.reserve(config_.trans_queue_size);
         write_buffer_.reserve(config_.trans_queue_size);
     }
+    raa_.assign(config.ranks,
+            std::vector<std::vector<int>>(
+            config.bankgroups,
+            std::vector<int>(config.banks_per_group, 0)));
 
 #ifdef CMD_TRACE
     std::string trace_file_name = config_.output_prefix + "ch_" +
@@ -71,6 +76,9 @@ void Controller::ClockTick() {
     if (channel_state_.IsRefreshWaiting()) {
         cmd = cmd_queue_.FinishRefresh();
     }
+    if (!cmd.IsValid() && !channel_state_.IsRefreshWaiting()){
+        cmd = GetRfmCommand();
+    }
 
     // cannot find a refresh related command or there's no refresh
     if (!cmd.IsValid()) {
@@ -88,6 +96,21 @@ void Controller::ClockTick() {
                     IssueCommand(second_cmd);
                     simple_stats_.Increment("hbm_dual_cmds");
                 }
+            }
+        }
+        if (config_.RFM_thresh != 0) {
+            if (cmd.IsACT()) {
+                raa_[cmd.Rank()][cmd.Bankgroup()][cmd.Bank()]++;
+            } else if (cmd.cmd_type == CommandType::RFM_BANK) {
+                raa_[cmd.Rank()][cmd.Bankgroup()][cmd.Bank()] = 0;
+                if (config_.use_TRAP)
+                    simple_stats_.IncrementBy("num_trap_mitigations", trap_.onRFM(cmd));
+            } else if (cmd.cmd_type == CommandType::REFRESH_BANK) {
+                raa_[cmd.Rank()][cmd.Bankgroup()][cmd.Bank()] = 0;
+            } else if (cmd.cmd_type == CommandType::REFRESH) {
+                for (int g = 0; g < config_.bankgroups; g++)
+                    for (int b = 0; b < config_.banks_per_group; b++)
+                        raa_[cmd.Rank()][g][b] = 0;
             }
         }
     }
@@ -260,6 +283,32 @@ void Controller::IssueCommand(const Command &cmd) {
         simple_stats_.AddValue("write_latency", wr_lat);
         pending_wr_q_.erase(it);
     }
+
+    if (config_.use_TRAP){
+        if (cmd.IsACT()){
+            trap_.onACT(cmd);
+        } else if (cmd.IsRefresh()){
+            int n_mit = trap_.onREF(cmd); //number of rows to mitigate
+            simple_stats_.IncrementBy("num_trap_mitigations", n_mit);
+        }
+    }
+    if (config_.RFM_thresh != 0) {
+        if (cmd.IsACT()) {
+            raa_[cmd.Rank()][cmd.Bankgroup()][cmd.Bank()]++;
+        } else if (cmd.cmd_type == CommandType::RFM_BANK) {
+            raa_[cmd.Rank()][cmd.Bankgroup()][cmd.Bank()] = 0;
+            if (config_.use_TRAP)
+                simple_stats_.IncrementBy("num_trap_mitigations", trap_.onRFM(cmd));
+        } else if (cmd.cmd_type == CommandType::REFRESH_BANK) {
+            raa_[cmd.Rank()][cmd.Bankgroup()][cmd.Bank()] = 0;
+        } else if (cmd.cmd_type == CommandType::REFRESH) {
+            for (int g = 0; g < config_.bankgroups; g++)
+                for (int b = 0; b < config_.banks_per_group; b++)
+                    raa_[cmd.Rank()][g][b] = 0;
+        }
+    }
+
+
     // must update stats before states (for row hits)
     UpdateCommandStats(cmd);
     channel_state_.UpdateTimingAndStates(cmd, clk_);
@@ -324,6 +373,9 @@ void Controller::UpdateCommandStats(const Command &cmd) {
         case CommandType::ACTIVATE:
             simple_stats_.Increment("num_act_cmds");
             break;
+        case CommandType::RFM_BANK:
+            simple_stats_.Increment("num_rfm_cmds");
+            break;
         case CommandType::PRECHARGE:
             simple_stats_.Increment("num_pre_cmds");
             break;
@@ -344,4 +396,24 @@ void Controller::UpdateCommandStats(const Command &cmd) {
     }
 }
 
+Command Controller::GetRfmCommand() {
+    if (config_.RFM_thresh == 0){
+        return Command();
+    }
+    for (int r = 0; r < config_.ranks; r++) {
+        if (channel_state_.IsRankSelfRefreshing(r)) continue;
+        for (int g = 0; g < config_.bankgroups; g++) {
+            for (int b = 0; b < config_.banks_per_group; b++) {
+                if (raa_[r][g][b] < config_.RFM_thresh) continue;
+                Command rfm(CommandType::RFM_BANK,
+                            Address(-1, r, g, b, -1, -1), -1);
+                Command ready = channel_state_.GetReadyCommand(rfm, clk_);
+                if (ready.IsValid()) return ready;   // PRECHARGE or RFM_BANK
+            }
+        }
+    }
+    return Command();
+}
+
 }  // namespace dramsim3
+

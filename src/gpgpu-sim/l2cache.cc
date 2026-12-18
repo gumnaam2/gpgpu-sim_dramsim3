@@ -95,7 +95,11 @@ memory_partition_unit::memory_partition_unit(
   m_dram = new dram_t(m_id, m_config, m_stats, this, gpu);
   char output_dir[20];
   sprintf(output_dir, "%s%d", m_config->dramsim3_output_dir, m_id);
-  m_dramsim3 = new DRAMsim3_wrapper(m_config->dramsim3_config_file, output_dir, m_id, this); //for each L2 cache, there is one downstream DRAM
+  // bool use_TRAP = m_config->use_TRAP;
+  // int RFM_thresh = m_config->dram_rfm_thresh;
+  m_dramsim3 = new DRAMsim3_wrapper(m_config->dramsim3_config_file, output_dir, m_id,
+                                    // use_TRAP, RFM_thresh,
+                                    this); //for each L2 cache, there is one downstream DRAM
 
   m_sub_partition = new memory_sub_partition
       *[m_config->m_n_sub_partition_per_memory_channel];

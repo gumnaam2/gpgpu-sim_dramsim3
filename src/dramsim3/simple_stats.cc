@@ -38,12 +38,16 @@ SimpleStats::SimpleStats(const Config& config, int channel_id)
     InitStat("num_srefx_cmds", "counter", "Number of SREFX commands");
     InitStat("hbm_dual_cmds", "counter", "Number of cycles dual cmds issued");
 
+    InitStat("num_trap_mitigations", "counter", "Number of rows mitigated by TRAP");
+    InitStat("num_rfm_cmds", "counter", "Number of RFM commands issued by controller");
+
     // double stats
     InitStat("act_energy", "double", "Activation energy");
     InitStat("read_energy", "double", "Read energy");
     InitStat("write_energy", "double", "Write energy");
     InitStat("ref_energy", "double", "Refresh energy");
     InitStat("refb_energy", "double", "Refresh-bank energy");
+    InitStat("rfm_energy", "double", "RFM-command energy");
 
     // Vector counter stats
     InitVecStat("all_bank_idle_cycles", "vec_counter",
@@ -372,7 +376,8 @@ void SimpleStats::UpdateEpochStats() {
     doubles_["write_energy"] =
         epoch_counters_["num_write_cmds"] * config_.write_energy_inc;
     doubles_["ref_energy"] =
-        epoch_counters_["num_ref_cmds"] * config_.ref_energy_inc;
+        epoch_counters_["num_ref_cmds"] * config_.ref_energy_inc + 2 * epoch_counters_["num_trap_mitigations"] * config_.ref_energy_inc; //confirm which energy
+    doubles_["rfm_energy"] = 2 * epoch_counters_["num_rfm_cmds"] * config_.ref_energy_inc;
     doubles_["refb_energy"] =
         epoch_counters_["num_refb_cmds"] * config_.refb_energy_inc;
 
@@ -402,7 +407,8 @@ void SimpleStats::UpdateEpochStats() {
 
     double total_energy = doubles_["act_energy"] + doubles_["read_energy"] +
                           doubles_["write_energy"] + doubles_["ref_energy"] +
-                          doubles_["refb_energy"] + background_energy;
+                          doubles_["refb_energy"] + doubles_["rfm_energy"] + 
+                          background_energy;
     calculated_["total_energy"] = total_energy;
     calculated_["average_power"] = total_energy / epoch_counters_["num_cycles"];
     calculated_["average_read_latency"] =
@@ -432,7 +438,7 @@ void SimpleStats::UpdateFinalStats() {
         counters_["num_read_cmds"] * config_.read_energy_inc;
     doubles_["write_energy"] =
         counters_["num_write_cmds"] * config_.write_energy_inc;
-    doubles_["ref_energy"] = counters_["num_ref_cmds"] * config_.ref_energy_inc;
+    doubles_["ref_energy"] = counters_["num_ref_cmds"] * config_.ref_energy_inc + 2 * counters_["num_trap_mitigations"] * config_.ref_energy_inc;; 
     doubles_["refb_energy"] =
         counters_["num_refb_cmds"] * config_.refb_energy_inc;
 

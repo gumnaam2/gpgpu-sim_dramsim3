@@ -18,14 +18,15 @@ static std::string expand_env(const std::string &in) {
     return out;
 }
 
-
 DRAMsim3_wrapper::DRAMsim3_wrapper(
         const std::string& config_file, const std::string& output_dir, unsigned int partition_id,
+        // bool use_TRAP, //implement TRAP or no
+        // int RFM_thresh, //RAA threshold for RFM cmd to trigger
         memory_partition_unit *mp
     )
 {
     std::string cfg = expand_env(config_file);
-    fprintf(stderr, "DRAMsim3 partition %u: cfg '%s' -> '%s'\n", partition_id, config_file.c_str(), cfg.c_str());
+    // fprintf(stderr, "DRAMsim3 partition %u: cfg '%s' -> '%s'\n", partition_id, config_file.c_str(), cfg.c_str());
     memory_system = dramsim3::GetMemorySystem(cfg, output_dir,
                     std::bind(&DRAMsim3_wrapper::ReadCallBack, this, std::placeholders::_1),
                     std::bind(&DRAMsim3_wrapper::WriteCallBack, this, std::placeholders::_1)

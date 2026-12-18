@@ -50,6 +50,10 @@ class Config {
     int devices_per_rank;
     int BL;
 
+    //implementation of TRAP+RFM (S. Verma, V. Singh 2025)
+    bool use_TRAP;
+    int RFM_thresh;
+
     // Address mapping numbers
     int shift_bits;
     int ch_pos, ra_pos, bg_pos, ba_pos, ro_pos, co_pos;
@@ -77,6 +81,7 @@ class Config {
     int tRCD;
     int tRFC;
     int tRC;
+    int tRFM;
     // tCKSRE and tCKSRX are only useful for changing clock freq after entering
     // SRE mode we are not doing that, so tCKESR is sufficient
     int tCKE;

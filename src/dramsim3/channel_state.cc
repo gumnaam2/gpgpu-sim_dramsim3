@@ -147,6 +147,7 @@ void ChannelState::UpdateTiming(const Command& cmd, uint64_t clk) {
         case CommandType::WRITE_PRECHARGE:
         case CommandType::PRECHARGE:
         case CommandType::REFRESH_BANK:
+        case CommandType::RFM_BANK:
             // TODO - simulator speed? - Speciazlize which of the below
             // functions to call depending on the command type  Same Bank
             UpdateSameBankTiming(

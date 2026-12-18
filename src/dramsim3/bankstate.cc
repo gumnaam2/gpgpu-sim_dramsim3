@@ -16,6 +16,7 @@ BankState::BankState()
     cmd_timing_[static_cast<int>(CommandType::REFRESH)] = 0;
     cmd_timing_[static_cast<int>(CommandType::SREF_ENTER)] = 0;
     cmd_timing_[static_cast<int>(CommandType::SREF_EXIT)] = 0;
+    cmd_timing_[static_cast<int>(CommandType::RFM_BANK)] = 0;
 }
 
 
@@ -33,6 +34,9 @@ Command BankState::GetReadyCommand(const Command& cmd, uint64_t clk) const {
                 case CommandType::REFRESH:
                 case CommandType::REFRESH_BANK:
                 case CommandType::SREF_ENTER:
+                    required_type = cmd.cmd_type;
+                    break;
+                case CommandType::RFM_BANK:
                     required_type = cmd.cmd_type;
                     break;
                 default:
@@ -56,6 +60,7 @@ Command BankState::GetReadyCommand(const Command& cmd, uint64_t clk) const {
                 case CommandType::REFRESH:
                 case CommandType::REFRESH_BANK:
                 case CommandType::SREF_ENTER:
+                case CommandType::RFM_BANK:
                     required_type = CommandType::PRECHARGE;
                     break;
                 default:
@@ -121,6 +126,7 @@ void BankState::UpdateState(const Command& cmd) {
             switch (cmd.cmd_type) {
                 case CommandType::REFRESH:
                 case CommandType::REFRESH_BANK:
+                case CommandType::RFM_BANK:
                     break;
                 case CommandType::ACTIVATE:
                     state_ = State::OPEN;

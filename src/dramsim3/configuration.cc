@@ -149,6 +149,9 @@ void Config::InitDRAMParams() {
     } else if (IsHBM()) {
         columns *= 2;
     }
+
+    use_TRAP = reader.GetBoolean("rowhammer", "use_TRAP", "false");
+    RFM_thresh = GetInteger("rowhammer", "RFM_thresh", 0);
     return;
 }
 
@@ -319,6 +322,7 @@ void Config::InitTimingParams() {
     tRAS = GetInteger("timing", "tRAS", 24);
     tRCD = GetInteger("timing", "tRCD", 10);
     tRFC = GetInteger("timing", "tRFC", 74);
+    tRFM = GetInteger("timing", "tRFM", 100);
     tRC = tRAS + tRP;
     tCKE = GetInteger("timing", "tCKE", 6);
     tCKESR = GetInteger("timing", "tCKESR", 12);

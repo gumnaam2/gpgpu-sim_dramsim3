@@ -10,6 +10,7 @@
 #include "common.h"
 #include "refresh.h"
 #include "simple_stats.h"
+#include "trap.h"
 
 #ifdef THERMAL
 #include "thermal.h"
@@ -80,6 +81,11 @@ class Controller {
     void IssueCommand(const Command &tmp_cmd);
     Command TransToCommand(const Transaction &trans);
     void UpdateCommandStats(const Command &cmd);
+
+    TRAP trap_;
+    std::vector<std::vector<std::vector<int>>> raa_;  // [rank][bankgroup][bank]
+
+    Command GetRfmCommand();
 };
 }  // namespace dramsim3
 #endif

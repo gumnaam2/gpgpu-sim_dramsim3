@@ -62,6 +62,7 @@ enum class CommandType {
     REFRESH,
     SREF_ENTER,
     SREF_EXIT,
+    RFM_BANK,
     SIZE
 };
 
@@ -89,6 +90,9 @@ struct Command {
         return cmd_type == CommandType::REFRESH ||
                cmd_type == CommandType::SREF_ENTER ||
                cmd_type == CommandType::SREF_EXIT;
+    }
+    bool IsACT() const {
+        return cmd_type == CommandType::ACTIVATE;
     }
     CommandType cmd_type;
     Address addr;

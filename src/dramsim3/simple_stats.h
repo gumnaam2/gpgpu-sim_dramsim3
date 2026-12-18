@@ -17,6 +17,11 @@ class SimpleStats {
     // incrementing counter
     void Increment(const std::string name) { epoch_counters_[name] += 1; }
 
+    //incrementing counter by some number
+    void IncrementBy(const std::string name, int num) {
+        epoch_counters_[name] += num;
+    }
+    
     // incrementing for vec counter
     void IncrementVec(const std::string name, int pos) {
         epoch_vec_counters_[name][pos] += 1;

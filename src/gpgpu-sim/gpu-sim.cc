@@ -294,7 +294,17 @@ void memory_config::reg_options(class OptionParser *opp) {
                           &dramsim3_output_dir,
                           "path to DRAMsim3 output dir",
                           "./dramsim3_output/"
-                        );                       
+                        );         
+  // option_parser_register(opp, "-dram_use_TRAP", OPT_BOOL,
+  //                         &use_TRAP,
+  //                         "Whether to implement TRAP (2025)",
+  //                         "0"
+  //                       );
+  // option_parser_register(opp, "-dram_RFM_thresh", OPT_UINT32,
+  //                         &dram_rfm_thresh,
+  //                         "RFM threshold - 0 implies no RFM",
+  //                         "0"
+  //                       );
   option_parser_register(opp, "-gpgpu_n_mem_per_ctrlr", OPT_UINT32,
                          &gpu_n_mem_per_ctrlr,
                          "number of memory chips per memory controller", "1");

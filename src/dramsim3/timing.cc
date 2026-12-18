@@ -61,6 +61,8 @@ Timing::Timing(const Config& config)
     // int powerdown_to_exit = config.tCKE;
     // int powerdown_exit = config.tXP;
 
+    int rfm_blocked = config.tRFM;
+
     if (config.bankgroups == 1) {
         // for a bankgroup can be disabled, in that case
         // the value of tXXX_S should be used instead of tXXX_L
@@ -240,6 +242,15 @@ Timing::Timing(const Config& config)
             {CommandType::ACTIVATE, refresh_to_activate},
             {CommandType::REFRESH_BANK, refresh_to_refresh},
         };
+
+    //RFM command
+    same_rank[static_cast<int>(CommandType::RFM_BANK)] =
+        std::vector<std::pair<CommandType, int> >{
+            {CommandType::ACTIVATE, rfm_blocked},
+            {CommandType::REFRESH, rfm_blocked},
+            {CommandType::REFRESH_BANK, rfm_blocked},
+            {CommandType::SREF_ENTER, rfm_blocked}};
+
 
     // REFRESH, SREF_ENTER and SREF_EXIT are isued to the entire
     // rank  command REFRESH

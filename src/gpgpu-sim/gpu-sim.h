@@ -331,6 +331,8 @@ class memory_config {
   bool use_dramsim3;
   char* dramsim3_config_file;
   char* dramsim3_output_dir;
+  bool* use_TRAP;
+  uint32_t* dram_rfm_thresh;
 
   unsigned get_src_chiplet(unsigned tpc) const {
     if (chiplet_interleave == CHIPLET_INTERLEAVED) return (tpc / 8) % n_chiplet;
